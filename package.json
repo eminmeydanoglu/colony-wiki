@@ -1,0 +1,34 @@
+{
+  "name": "colony-wiki",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "embed": "node scripts/embed-client.mjs",
+    "predev": "node scripts/embed-client.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/embed-client.mjs",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "node scripts/embed-client.mjs && tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "force-graph": "^1.52.1",
+    "lucide-react": "^1.87.0",
+    "next": "^15.5.29",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "server-only": "^0.0.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9"
+  }
+}

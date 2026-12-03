@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# colony-wiki: ortak wiki'lerin yardımcı komutu (Colony Wiki). Sürüm: __VERSION__
+# Ayarlar ~/.config/colony-wiki/config dosyasında (isim, ortak şifre, adres). Şifreyi kimseye gösterme.
+set -euo pipefail
+
+CONFIG="${COLONY_WIKI_CONFIG:-$HOME/.config/colony-wiki/config}"
+BRANCH=main
+
+die() { printf 'colony-wiki: %s\n' "$*" >&2; exit 1; }
+info() { printf '%s\n' "$*"; }
+
+load() {
+  [ -f "$CONFIG" ] || die "ayar dosyası yok ($CONFIG). Önce kurulumu çalıştır."
+  # shellcheck disable=SC1090
+  . "$CONFIG"
+  : "${COLONY_URL:?}" "${COLONY_NAME:?}" "${COLONY_PASSWORD:?}"
+  COLONY_DIR="${COLONY_DIR:-$HOME/colony-wiki}"
+}
+
+# curl with Basic auth; the password goes through stdin so it never shows up in `ps`.
+api() {
+  printf 'user = "%s:%s"\n' "$COLONY_NAME" "$COLONY_PASSWORD" | curl -K - -fsS --retry 2 "$@"
+}
+
+configure_repo() {
+  local d=$1
+  git -C "$d" config user.name "$COLONY_NAME"
+  git -C "$d" config user.email "$COLONY_NAME@colony-wiki.local"
+  git -C "$d" config merge.wiki.name 'wiki merge (auto-resolve generated sections)'
+  git -C "$d" config merge.wiki.driver 'if command -v wiki >/dev/null 2>&1; then wiki _merge %O %A %B %L %P; else git merge-file -L ours -L base -L theirs --marker-size=%L %A %O %B; fi'
+  git -C "$d" config pull.rebase true
+  git -C "$d" config rebase.autoStash true
+  git -C "$d" config push.default upstream
+}
+
+in_rebase() { [ -d "$1/.git/rebase-merge" ] || [ -d "$1/.git/rebase-apply" ]; }
+
+wiki_root() {
+  local root
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || die "bir wiki klasörünün içinde çalıştır: cd $COLONY_DIR/<wiki>"
+  case "$(git -C "$root" remote get-url origin 2>/dev/null)" in
+    "$COLONY_URL"/git/*) ;;
+    *) die "$root ortak bir wiki klonu değil" ;;
+  esac
+  printf '%s' "$root"
+}
+
+slug_of() { basename "$(git -C "$1" remote get-url origin)" .git; }
+
+page_url() { # root, path
+  local p=${2%.md}
+  p=${p%/_index}
+  [ "$p" = "_index" ] && p=""
+  printf '%s/w/%s/%s' "$COLONY_URL" "$(slug_of "$1")" "$p"
+}
+
+cmd_sync() {
+  load
+  mkdir -p "$COLONY_DIR"
+  local list only=${1:-} slug desc dir status found=0
+  list=$(api "$COLONY_URL/api/wikis?format=tsv") || die "wiki listesi alınamadı. İsim ve şifre doğru mu? (colony-wiki whoami)"
+  while IFS=$'\t' read -r slug desc; do
+    [ -n "$slug" ] || continue
+    [ -z "$only" ] || [ "$only" = "$slug" ] || continue
+    found=1
+    dir="$COLONY_DIR/$slug"
+    if [ -d "$dir/.git" ]; then
+      configure_repo "$dir"
+      if in_rebase "$dir"; then
+        status="YARIM REBASE VAR, çekilmedi"
+      elif git -C "$dir" pull -q --rebase --autostash origin "$BRANCH" >/dev/null 2>&1; then
+        status="güncel"
+      else
+        git -C "$dir" rebase --abort >/dev/null 2>&1 || true
+        status="ÇEKİLEMEDİ (yerel değişikliklerle çakışıyor; cd $dir && git pull ile bak)"
+      fi
+    else
+      if git clone -q "$COLONY_URL/git/$slug.git" "$dir"; then
+        configure_repo "$dir"
+        status="klonlandı"
+      else
+        status="KLONLANAMADI"
+      fi
+    fi
+    printf '%-22s %s  [%s]\n' "$slug" "$dir" "$status"
+    if [ -n "$desc" ]; then printf '%-22s %s\n' "" "$desc"; fi
+  done <<<"$list"
+  if [ "$found" = 0 ]; then
+    if [ -n "$only" ]; then die "\"$only\" adında wiki yok (colony-wiki list)"; fi
+    info "Henüz hiç wiki yok. Açmak için: colony-wiki new <ad> \"açıklama\""
+  fi
+}
+
+cmd_list() {
+  load
+  local list slug desc dir state
+  list=$(api "$COLONY_URL/api/wikis?format=tsv") || die "wiki listesi alınamadı (colony-wiki whoami)"
+  [ -n "$list" ] || { info "Henüz hiç wiki yok."; return; }
+  while IFS=$'\t' read -r slug desc; do
+    [ -n "$slug" ] || continue
+    dir="$COLONY_DIR/$slug"
+    if [ -d "$dir/.git" ]; then state="$dir"; else state="(klonlanmadı: colony-wiki sync)"; fi
+    printf '%-22s %s\n%-22s %s\n%-22s %s\n' "$slug" "$desc" "" "$state" "" "$COLONY_URL/w/$slug"
+  done <<<"$list"
+}
+
+cmd_push() {
+  load
+  local msg=${1:-}
+  [ -n "$msg" ] || die 'kullanım: colony-wiki push "ne değişti, tek satır"'
+  local root
+  root=$(wiki_root)
+  cd "$root"
+  if in_rebase "$root"; then die "yarım kalmış bir rebase var: çakışan dosyaları birleştir, git add <dosya>, git rebase --continue; sonra tekrar push"; fi
+  command -v wiki >/dev/null 2>&1 || die "wiki komutu yok: uv tool install plasma-wiki"
+
+  wiki update >/dev/null 2>&1 || { wiki update; die "wiki update başarısız"; }
+  local lint
+  if ! lint=$(wiki lint 2>&1); then
+    printf '%s\n' "$lint" >&2
+    die "wiki lint sorun buldu; düzelt ve tekrar push et"
+  fi
+  git add -A
+  if ! git diff --cached --quiet; then
+    git commit -q -m "$msg"
+  fi
+
+  git fetch -q origin "$BRANCH"
+  local start
+  start=$(git rev-parse "origin/$BRANCH")
+  if [ "$(git rev-list --count "origin/$BRANCH..HEAD")" = 0 ]; then
+    info "Gönderilecek değişiklik yok."
+    return 0
+  fi
+
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if ! git rebase -q "origin/$BRANCH" >/dev/null 2>&1; then
+      info "Çakışma var. Çakışan dosyalar:" >&2
+      git diff --name-only --diff-filter=U >&2 || true
+      die "dosyalardaki <<<<<<< ======= >>>>>>> bölümlerini iki tarafı da koruyarak birleştir, git add <dosya>, git rebase --continue, sonra tekrar: colony-wiki push \"$msg\""
+    fi
+    # Başkalarının yeni sayfaları dizinleri değiştirmiş olabilir: dizinleri yeniden üret.
+    wiki update >/dev/null 2>&1 || true
+    git add -A
+    if ! git diff --cached --quiet; then git commit -q -m "wiki update"; fi
+    if git push -q origin "HEAD:$BRANCH" 2>/dev/null; then
+      git fetch -q origin "$BRANCH" || true
+      info "Gönderildi ($(git rev-parse --short HEAD)). Değişen sayfalar:"
+      git diff --name-only "$start" HEAD -- '*.md' | while read -r f; do
+        [ -f "$f" ] && printf '  %s\n' "$(page_url "$root" "$f")"
+      done
+      return 0
+    fi
+    sleep "$attempt"
+    git fetch -q origin "$BRANCH"
+  done
+  die "push 5 denemede olmadı; birkaç saniye sonra tekrar dene"
+}
+
+cmd_new() {
+  load
+  local slug=${1:-} desc=${2:-}
+  [ -n "$slug" ] && [ -n "$desc" ] || die 'kullanım: colony-wiki new <ad> "kısa açıklama"   (ad: küçük harf, rakam, tire; ör. x-yarismasi)'
+  local esc=${desc//\\/\\\\}
+  esc=${esc//\"/\\\"}
+  local out
+  if ! out=$(api -H 'Content-Type: application/json' --data-binary "{\"slug\":\"$slug\",\"description\":\"$esc\"}" "$COLONY_URL/api/wikis" 2>&1); then
+    die "wiki açılamadı: $out"
+  fi
+  info "Wiki açıldı: $COLONY_URL/w/$slug"
+  cmd_sync "$slug"
+}
+
+cmd_link() {
+  load
+  local root
+  root=$(wiki_root)
+  local p=${1:-_index}
+  case "$p" in *.md) ;; *) p="$p.md" ;; esac
+  page_url "$root" "$p"
+  printf '\n'
+}
+
+cmd_whoami() {
+  load
+  info "isim:   $COLONY_NAME"
+  info "adres:  $COLONY_URL"
+  info "klasör: $COLONY_DIR"
+  if api -o /dev/null "$COLONY_URL/api/wikis?format=tsv" 2>/dev/null; then info "giriş:  tamam"; else info "giriş:  BAŞARISIZ (isim/şifre ya da bağlantı)"; fi
+  command -v wiki >/dev/null 2>&1 && info "wiki:   $(wiki --version 2>/dev/null | head -1)" || info "wiki:   KURULU DEĞİL (uv tool install plasma-wiki)"
+}
+
+cmd_status() {
+  load
+  local d
+  for d in "$COLONY_DIR"/*/; do
+    [ -d "$d/.git" ] || continue
+    printf '%s\n' "$(basename "$d")"
+    git -C "$d" status -sb | sed 's/^/  /'
+  done
+}
+
+cmd_credential() {
+  # git credential helper: git sends "get" and the request on stdin.
+  local action=${1:-}
+  cat >/dev/null || true
+  [ "$action" = get ] || exit 0
+  load
+  printf 'username=%s\npassword=%s\n' "$COLONY_NAME" "$COLONY_PASSWORD"
+}
+
+cmd_self_update() {
+  load
+  local tmp
+  tmp=$(mktemp)
+  api -L "$COLONY_URL/kurulum.sh" -o "$tmp" || die "kurulum betiği indirilemedi"
+  bash "$tmp"
+  rm -f "$tmp"
+}
+
+usage() {
+  cat <<'EOF'
+colony-wiki: ortak wiki'lerin yardımcısı
+
+  colony-wiki sync [wiki]          wiki'leri klonla / güncelle (yazmadan önce de çalıştır)
+  colony-wiki list                 wiki'ler, açıklamaları, yerel klasör ve web adresi
+  colony-wiki push "mesaj"         (wiki klasöründe) wiki update + lint + commit + rebase + push
+  colony-wiki new <ad> "açıklama"  yeni wiki aç (yalnız kullanıcı isterse)
+  colony-wiki link [sayfa]         (wiki klasöründe) sayfanın web adresi
+  colony-wiki status               yerel klonların git durumu
+  colony-wiki whoami               isim, adres, giriş testi
+  colony-wiki self-update          bu aracı ve skill'i yeniden kur
+
+Okuma ve düzenleme için plasma-wiki komutları: wiki map, wiki search, wiki read, wiki new, wiki update, wiki lint.
+EOF
+}
+
+case "${1:-help}" in
+  sync) shift; cmd_sync "$@" ;;
+  list | ls) shift; cmd_list "$@" ;;
+  push) shift; cmd_push "$@" ;;
+  new) shift; cmd_new "$@" ;;
+  link | url) shift; cmd_link "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  whoami) shift; cmd_whoami "$@" ;;
+  credential) shift; cmd_credential "$@" ;;
+  self-update | update-self) shift; cmd_self_update "$@" ;;
+  version | --version) echo "colony-wiki __VERSION__" ;;
+  help | -h | --help) usage ;;
+  *) usage; exit 2 ;;
+esac
