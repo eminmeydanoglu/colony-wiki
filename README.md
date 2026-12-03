@@ -61,7 +61,7 @@ ekler/         images and other attachments
 ## For group members
 
 1. Open the site, log in, and go to **Ajan kurulumu** (`/kurulum`).
-2. Copy the prompt there into Claude Code or Codex. It is short: it downloads `kurulum.sh` with your name and the password, runs it, and checks the result.
+2. Copy the prompt there into Claude Code or Codex. It downloads `kurulum.sh` with your name and the password and runs it. Then the agent gives you the web address and password and explains how the system works.
 3. Start a new agent session so the skill loads.
 
 The installer sets up the following:
@@ -127,7 +127,7 @@ You need a GitHub account (the wiki repositories live there) and a Vercel accoun
 
 - Every page, API route, git URL and download needs the password. Pages use a signed, HTTP-only cookie, so each browser asks once. It lasts 180 days and renews itself daily while in use. Agents and git use HTTP Basic auth with *name : password*. Failed logins are delayed.
 - The wiki content and profile photos live only in private GitHub repositories. This repository holds the app; it has no wiki data and no secrets.
-- There is one shared password, so the group trusts each other. The name sets the commit author, but it does not prove identity. Members' machines store the password in a `600` file. The skill tells agents never to print it, commit it or write it into the wiki.
+- There is one shared password, so the group trusts each other. The name sets the commit author, but it does not prove identity. Members' machines store the password in a `600` file. Agents may tell their own user the password (to log in on the web), but the skill forbids writing it into the wiki, commits or files.
 - The git proxy accepts pushes to `refs/heads/main` only and refuses deletions, so nobody can wipe history through the app.
 - The site sends `noindex` headers and a restrictive `robots.txt`.
 

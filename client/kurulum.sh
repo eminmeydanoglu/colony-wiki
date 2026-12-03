@@ -91,7 +91,7 @@ say "Wiki'ler klonlanıyor: ~/colony-wiki/"
 
 echo
 bold "Kurulum tamam, $COLONY_NAME."
-echo "  Web:       $COLONY_URL  (isim: $COLONY_NAME, şifre: ortak şifre)"
+echo "  Web:       $COLONY_URL  (girişte adını seç: $COLONY_NAME, şifre: $COLONY_PASSWORD)"
 echo "  Wiki'ler:  ~/colony-wiki/"
 echo "  Komut:     colony-wiki help"
 echo "  Skill:     colony-wiki (gizli; Claude Code'da /colony-wiki, Codex'te \$colony-wiki ile çağır)."

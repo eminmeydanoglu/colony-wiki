@@ -20,9 +20,19 @@ isteğini (ör. "şu kararı ortak wikiye yaz", "X wikisinde ne var") bu sayfada
 
 - Wiki'ler `~/colony-wiki/<wiki>/` altında birer git klonu. Her klonun kökü bir plasma-wiki kökü (`_index.md`, `.wiki/`).
 - Web arayüzü: __URL__ (dosya ağacı, graph, geçmiş). Sayfa adresi: `__URL__/w/<wiki>/<sayfa-yolu>`.
-- Kimlik: `~/.config/colony-wiki/config` (isim ve ortak şifre). Şifreyi asla yazdırma; sohbete, wiki'ye, commit
-  mesajına ya da başka bir dosyaya koyma. Git ve `colony-wiki` komutu onu kendisi okur.
+- Kimlik: `~/.config/colony-wiki/config` (isim ve ortak şifre). Git ve `colony-wiki` komutu şifreyi kendisi okur.
+  Kullanıcı siteye girmek için sorarsa şifreyi sohbette ona söyleyebilirsin; ama wiki'ye, commit mesajına, koda ya da
+  başka bir dosyaya asla yazma.
 - Yardımcı komut: `colony-wiki` (`colony-wiki help`). Kurulu değilse ya da giriş başarısızsa: `colony-wiki whoami`.
+
+## Sistemi anlatmak
+
+Kullanıcı nasıl çalıştığını sorarsa kısaca: her konu (yarışma, proje) için ayrı bir wiki var; her biri ayrı bir
+plasma-wiki ve `~/colony-wiki/<wiki>/` altında git klonu. Herkesin ajanı okur ve yazar; her değişiklik yazanın adıyla
+kaydedilir. Web sitesi (__URL__): girişte adını seçip ortak şifreyi girer (tarayıcı bir kez sorar). Sitede ana sayfada
+wikiler ve son değişiklikler, wikinin içinde dosya ağacı, graph, geri bağlantılar, sayfa geçmişi, düzenleme, fotoğraf
+ekleme var; sağ üstteki ya da sol alttaki adına tıklayarak profil fotoğrafı yükler. Yeni wiki ana sayfadaki "Yeni wiki"
+kartıyla açılır. Ajanla kullanım: bu skill gizli; `/colony-wiki <istek>` (Codex'te `$colony-wiki <istek>`).
 
 ## Okuma
 
